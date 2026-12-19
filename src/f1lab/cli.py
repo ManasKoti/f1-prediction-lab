@@ -58,6 +58,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     timing_rounds = parse_range(args.timing_rounds) if args.timing_rounds else None
     timing = args.timing
     timing_failed = False
+    failed_sessions: list[str] = []
 
     for season in parse_range(args.season):
         written = jolpica.fetch_season(season, paths.jolpica, client, refresh=args.refresh)
@@ -73,10 +74,17 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 rounds = [r for r in rounds if r in timing_rounds]
             try:
                 for rnd in rounds:
-                    fastf1_client.fetch_race_session(
-                        season, rnd, code, paths.fastf1, cache, args.refresh
-                    )
-            except fastf1_client.TimingUnavailable as exc:
+                    try:
+                        fastf1_client.fetch_race_session(
+                            season, rnd, code, paths.fastf1, cache, args.refresh
+                        )
+                    except fastf1_client.SignInFailed:
+                        raise
+                    except fastf1_client.TimingUnavailable as exc:
+                        failed_sessions.append(f"{season} R{rnd} {code}: {exc}")
+                    except Exception as exc:  # one bad session shouldn't stop a backfill
+                        failed_sessions.append(f"{season} R{rnd} {code}: {exc!r}")
+            except fastf1_client.SignInFailed as exc:
                 print(f"timing archive unavailable, skipping the rest: {exc}", file=sys.stderr)
                 print(
                     "  sign in by setting F1_USERNAME and F1_PASSWORD, or run from a terminal",
@@ -85,7 +93,12 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 timing, timing_failed = False, True
                 break
             print(f"{season}: timing archive, {len(rounds)} {resource} sessions")
-    return 1 if timing_failed else 0
+
+    if failed_sessions:
+        print(f"{len(failed_sessions)} timing sessions failed:", file=sys.stderr)
+        for line in failed_sessions:
+            print(f"  {line}", file=sys.stderr)
+    return 1 if timing_failed or failed_sessions else 0
 
 
 def _report(issues) -> None:

@@ -175,8 +175,17 @@ def test_track_status_events_get_lap_numbers():
             "Message": ["AllClear", "SCDeployed", float("nan")],
         }
     )
-    rows = fastf1_client.track_status_records(status, laps, "2026-03-14T15:00:00+00:00")
+    rows = fastf1_client.track_status_records(status, laps, session_start_s=40.0)
     assert [r["lap"] for r in rows] == [0, 2, 3]
     assert [r["status"] for r in rows] == ["clear", "safety_car", "clear"]
-    assert rows[1]["utc"] == "2026-03-14T15:03:20+00:00"
+    assert [r["since_start_s"] for r in rows] == [10.0, 160.0, 260.0]
     assert rows[2]["message"] is None
+
+
+def test_track_status_without_session_start():
+    laps = pd.DataFrame({"LapNumber": [1], "LapStartTime": pd.to_timedelta([100], unit="s")})
+    status = pd.DataFrame(
+        {"Time": pd.to_timedelta([150], unit="s"), "Status": ["4"], "Message": ["SCDeployed"]}
+    )
+    (row,) = fastf1_client.track_status_records(status, laps, session_start_s=None)
+    assert row["since_start_s"] is None and row["lap"] == 1

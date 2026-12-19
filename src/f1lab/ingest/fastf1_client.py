@@ -48,7 +48,11 @@ TRACK_STATUS = {
 
 
 class TimingUnavailable(RuntimeError):
-    """The timing archive refused or returned no data for a session."""
+    """The timing archive returned no usable data for a session."""
+
+
+class SignInFailed(TimingUnavailable):
+    """FastF1 could not sign in to the F1 account, so no session will load."""
 
 
 def _fastf1(cache_dir: Path):
@@ -111,10 +115,14 @@ def lap_at(time_s: float, starts: pd.Series) -> int:
 
 
 def track_status_records(
-    track_status: pd.DataFrame, laps: pd.DataFrame, t0_utc: str | None
+    track_status: pd.DataFrame, laps: pd.DataFrame, session_start_s: float | None
 ) -> list[dict]:
+    """One record per track status change.
+
+    time_s is FastF1's session time. since_start_s is measured from the moment
+    the session actually started, when the timing data says when that was.
+    """
     starts = lap_start_times(laps)
-    t0 = pd.Timestamp(t0_utc) if t0_utc else None
     rows = []
     for _, row in track_status.iterrows():
         time_s = row["Time"].total_seconds()
@@ -123,7 +131,7 @@ def track_status_records(
         rows.append(
             {
                 "time_s": time_s,
-                "utc": (t0 + pd.Timedelta(seconds=time_s)).isoformat() if t0 is not None else None,
+                "since_start_s": time_s - session_start_s if session_start_s is not None else None,
                 "status_code": code,
                 "status": TRACK_STATUS.get(code, "unknown"),
                 "message": message if isinstance(message, str) else None,
@@ -177,7 +185,7 @@ def fetch_race_session(
     try:
         session.load(laps=True, telemetry=False, weather=False, messages=False)
     except F1AuthError as exc:
-        raise TimingUnavailable(f"F1 account sign-in failed: {exc}") from exc
+        raise SignInFailed(f"F1 account sign-in failed: {exc}") from exc
 
     # FastF1 logs load failures instead of raising, so check the data arrived
     try:
@@ -187,15 +195,20 @@ def fetch_race_session(
     if results is None or results.empty or status is None or status.empty:
         raise TimingUnavailable(f"{season} round {rnd} {session_code}: no timing data")
 
-    t0_utc = _utc_iso(getattr(session, "t0_date", None))
+    try:
+        start = session.session_start_time
+        session_start_s = start.total_seconds() if start is not None and pd.notna(start) else None
+    except DataNotLoadedError:
+        session_start_s = None
+
     record = {
         "season": season,
         "round": rnd,
         "session": session_code,
         "fetched_at": _now(),
-        "t0_utc": t0_utc,
+        "session_start_s": session_start_s,
         "drivers": driver_records(results),
-        "track_status": track_status_records(status, laps, t0_utc),
+        "track_status": track_status_records(status, laps, session_start_s),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=1), encoding="utf-8")

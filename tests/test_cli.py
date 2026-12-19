@@ -81,13 +81,26 @@ def test_ingest_with_timing_fetches_races_and_sprints(monkeypatch, season_cache)
 
 
 def test_ingest_stops_timing_when_sign_in_fails(monkeypatch, season_cache, capsys):
-    from f1lab.ingest.fastf1_client import TimingUnavailable
+    from f1lab.ingest.fastf1_client import SignInFailed
 
     def refuse(*a):
-        raise TimingUnavailable("F1 account sign-in failed: no credentials")
+        raise SignInFailed("F1 account sign-in failed: no credentials")
 
     calls = _fake_ingest(monkeypatch, season_cache, refuse)
     args = ["ingest", "--season", "2025", "--timing", "--data-dir", str(season_cache.root)]
     assert main(args) == 1
     assert calls["race"] == [(2025, 1, "R")]
     assert "sign-in failed" in capsys.readouterr().err
+
+
+def test_ingest_carries_on_past_a_bad_session(monkeypatch, season_cache, capsys):
+    def flaky(season, rnd, code):
+        if rnd == 1:
+            raise ValueError("broken session")
+
+    calls = _fake_ingest(monkeypatch, season_cache, flaky)
+    args = ["ingest", "--season", "2025", "--timing", "--data-dir", str(season_cache.root)]
+    assert main(args) == 1
+    assert calls["race"] == [(2025, 1, "R"), (2025, 2, "R"), (2025, 2, "S")]
+    err = capsys.readouterr().err
+    assert "1 timing sessions failed" in err and "2025 R1 R" in err

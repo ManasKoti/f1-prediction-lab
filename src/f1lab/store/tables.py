@@ -233,5 +233,4 @@ def track_status(record: dict) -> pd.DataFrame:
     df.insert(0, "session", record["session"])
     df.insert(0, "round", record["round"])
     df.insert(0, "season", record["season"])
-    df["utc"] = pd.to_datetime(df["utc"], utc=True)
     return df

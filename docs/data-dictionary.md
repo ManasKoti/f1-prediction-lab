@@ -33,9 +33,9 @@ Session types: `practice_1`, `practice_2`, `practice_3`, `sprint_qualifying` (th
 | --- | --- | --- |
 | `fastf1_sessions` | session | season, round, event_name, event_format, session_name, session_type, start_utc |
 | `fastf1_drivers` | driver per race or sprint | season, round, session (`R` or `S`), number, abbreviation, team_name, full_name |
-| `track_status` | track status change | season, round, session, time_s, utc, status_code, status, message, lap |
+| `track_status` | track status change | season, round, session, time_s, since_start_s, status_code, status, message, lap |
 
-Track status values: `clear`, `yellow`, `safety_car`, `vsc`, `vsc_ending`, `red_flag`. `lap` is the leader's lap at the time of the change, 0 before the start.
+Track status values: `clear`, `yellow`, `safety_car`, `vsc`, `vsc_ending`, `red_flag`. `time_s` is FastF1's session time and `since_start_s` is seconds from the actual session start. `lap` is the leader's lap at the time of the change, 0 before the start.
 
 These tables are used to cross-check Jolpica: session start times must agree within 10 minutes, and every car number must belong to the same driver in both sources.
 

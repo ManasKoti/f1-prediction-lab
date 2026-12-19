@@ -88,6 +88,8 @@ statuses:
     - Seat
     - Drivetrain
   other:
+    # a tyre failure can be wear, debris or contact
+    - Tyre
     - Retired
     - Not classified
     - Illness

@@ -298,7 +298,7 @@ def write_season(paths: DataPaths) -> None:
         "round": 1,
         "session": "R",
         "fetched_at": "x",
-        "t0_utc": "2025-03-16T03:55:00+00:00",
+        "session_start_s": 240.0,
         "drivers": [
             {
                 "number": d["number"],
@@ -311,7 +311,7 @@ def write_season(paths: DataPaths) -> None:
         "track_status": [
             {
                 "time_s": 300.0,
-                "utc": "2025-03-16T04:00:00+00:00",
+                "since_start_s": 60.0,
                 "status_code": "1",
                 "status": "clear",
                 "message": "AllClear",
@@ -319,7 +319,7 @@ def write_season(paths: DataPaths) -> None:
             },
             {
                 "time_s": 1500.0,
-                "utc": "2025-03-16T04:20:00+00:00",
+                "since_start_s": 1260.0,
                 "status_code": "4",
                 "status": "safety_car",
                 "message": "SCDeployed",
