@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from f1lab.config import ConfigError, load_yaml
 from f1lab.ingest import fastf1_client, jolpica
 from f1lab.paths import DataPaths
 from f1lab.store import tables
@@ -83,6 +84,30 @@ def _concat(frames: list[pd.DataFrame]) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def apply_corrections(
+    tables_: dict[str, pd.DataFrame], config_dir: Path | None = None
+) -> list[str]:
+    """Apply config/corrections.yaml to the tables in place. Returns what changed."""
+    try:
+        corrections = load_yaml("corrections.yaml", config_dir)
+    except ConfigError:
+        return []
+    applied = []
+    sessions = tables_["sessions"]
+    for fix in corrections.get("session_times") or []:
+        if sessions.empty:
+            break
+        mask = (
+            (sessions["season"] == fix["season"])
+            & (sessions["round"] == fix["round"])
+            & (sessions["session_type"] == fix["session_type"])
+        )
+        if mask.any():
+            sessions.loc[mask, "start_utc"] = pd.Timestamp(fix["start_utc"])
+            applied.append(f"{fix['season']} R{fix['round']} {fix['session_type']} start time")
+    return applied
+
+
 def build_processed(
     paths: DataPaths,
     seasons: list[int] | None = None,
@@ -104,6 +129,8 @@ def build_processed(
             df = df.drop_duplicates(TABLE_KEYS[name], keep="last")
             df = df.sort_values(TABLE_KEYS[name], ignore_index=True)
         result[name] = df
+
+    apply_corrections(result, config_dir)
 
     if write:
         paths.processed.mkdir(parents=True, exist_ok=True)

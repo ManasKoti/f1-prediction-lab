@@ -55,10 +55,19 @@ class SignInFailed(TimingUnavailable):
     """FastF1 could not sign in to the F1 account, so no session will load."""
 
 
+class RateLimited(RuntimeError):
+    """FastF1's hourly request limit (500 calls) was reached."""
+
+
+def _rate_limited(exc: Exception) -> RateLimited:
+    return RateLimited(f"FastF1 request limit reached ({exc})")
+
+
 def _fastf1(cache_dir: Path):
     import fastf1
 
-    fastf1.set_log_level("WARNING")
+    # FastF1 logs every lap-data repair it makes; only real errors matter here
+    fastf1.set_log_level("ERROR")
     cache_dir.mkdir(parents=True, exist_ok=True)
     fastf1.Cache.configure(cache_dir=str(cache_dir))
     return fastf1
@@ -108,8 +117,13 @@ def lap_start_times(laps: pd.DataFrame) -> pd.Series:
     return starts.dt.total_seconds().sort_index()
 
 
-def lap_at(time_s: float, starts: pd.Series) -> int:
-    """The lap that was under way at a session time, 0 if before lap 1."""
+def lap_at(time_s: float, starts: pd.Series) -> int | None:
+    """The lap that was under way at a session time, 0 if before lap 1.
+
+    None if there are no lap times to place it against.
+    """
+    if starts.empty:
+        return None
     started = starts[starts <= time_s]
     return int(started.index.max()) if len(started) else 0
 
@@ -158,8 +172,13 @@ def fetch_schedule(season: int, raw_dir: Path, cache_dir: Path, refresh: bool = 
     if path.exists() and not refresh:
         return path
     fastf1 = _fastf1(cache_dir)
-    # the "fastf1" backend is public; the others can need a sign-in
-    schedule = fastf1.get_event_schedule(season, include_testing=False, backend="fastf1")
+    from fastf1.exceptions import RateLimitExceededError
+
+    try:
+        # the "fastf1" backend is public; the others can need a sign-in
+        schedule = fastf1.get_event_schedule(season, include_testing=False, backend="fastf1")
+    except RateLimitExceededError as exc:
+        raise _rate_limited(exc) from exc
     record = {"season": season, "fetched_at": _now(), "sessions": schedule_records(schedule)}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=1), encoding="utf-8")
@@ -179,21 +198,27 @@ def fetch_race_session(
     if path.exists() and not refresh:
         return path
     fastf1 = _fastf1(cache_dir)
-    from fastf1.exceptions import DataNotLoadedError, F1AuthError
+    from fastf1.exceptions import DataNotLoadedError, F1AuthError, RateLimitExceededError
 
-    session = fastf1.get_session(season, rnd, session_code)
     try:
+        session = fastf1.get_session(season, rnd, session_code)
         session.load(laps=True, telemetry=False, weather=False, messages=False)
     except F1AuthError as exc:
         raise SignInFailed(f"F1 account sign-in failed: {exc}") from exc
+    except RateLimitExceededError as exc:
+        raise _rate_limited(exc) from exc
 
     # FastF1 logs load failures instead of raising, so check the data arrived
     try:
-        results, status, laps = session.results, session.track_status, session.laps
+        results, status = session.results, session.track_status
     except DataNotLoadedError as exc:
         raise TimingUnavailable(f"{season} round {rnd} {session_code}: no timing data") from exc
     if results is None or results.empty or status is None or status.empty:
         raise TimingUnavailable(f"{season} round {rnd} {session_code}: no timing data")
+    try:
+        laps = session.laps
+    except DataNotLoadedError:
+        laps = None  # track status is still usable, just without lap numbers
 
     try:
         start = session.session_start_time
@@ -207,6 +232,7 @@ def fetch_race_session(
         "session": session_code,
         "fetched_at": _now(),
         "session_start_s": session_start_s,
+        "laps_loaded": laps is not None and not laps.empty,
         "drivers": driver_records(results),
         "track_status": track_status_records(status, laps, session_start_s),
     }

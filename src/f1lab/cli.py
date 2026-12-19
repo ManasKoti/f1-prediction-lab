@@ -48,7 +48,22 @@ def cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+RATE_LIMIT_WAIT_S = 61 * 60
+
+
+def _timing_sessions(jolpica, paths, season: int, rounds_filter: list[int] | None):
+    """(round, session code) for every race and sprint with Jolpica results."""
+    sessions = []
+    for code, resource, key in (("R", "results", "Results"), ("S", "sprint", "SprintResults")):
+        record = jolpica.load_raw(paths.jolpica, season, resource)
+        rounds = [int(r["round"]) for r in jolpica.merge_races(record, key)] if record else []
+        sessions += [(rnd, code) for rnd in rounds if rounds_filter is None or rnd in rounds_filter]
+    return sorted(sessions, key=lambda s: (s[0], s[1] == "R"))
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
+    import time
+
     from f1lab.ingest import fastf1_client, jolpica
     from f1lab.ingest.http import RateLimitedClient
 
@@ -56,60 +71,94 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     cache = paths.cache / "fastf1"
     client = RateLimitedClient()
     timing_rounds = parse_range(args.timing_rounds) if args.timing_rounds else None
+    use_fastf1 = True
     timing = args.timing
-    timing_failed = False
-    failed_sessions: list[str] = []
+    failures: list[str] = []
+
+    def call_fastf1(fn, *fn_args):
+        """Run a FastF1 fetch, waiting out the hourly limit if --wait was given."""
+        while True:
+            try:
+                return fn(*fn_args)
+            except fastf1_client.RateLimited:
+                if not args.wait:
+                    raise
+                print("FastF1 hourly limit reached; waiting an hour before carrying on", flush=True)
+                time.sleep(RATE_LIMIT_WAIT_S)
 
     for season in parse_range(args.season):
         written = jolpica.fetch_season(season, paths.jolpica, client, refresh=args.refresh)
         print(f"{season}: jolpica {len(written)} files written ({client.requests_made} requests)")
-        fastf1_client.fetch_schedule(season, paths.fastf1, cache, args.refresh)
-        if not timing:
+        if not use_fastf1:
             continue
 
-        for code, resource, key in (("R", "results", "Results"), ("S", "sprint", "SprintResults")):
-            record = jolpica.load_raw(paths.jolpica, season, resource)
-            rounds = [int(r["round"]) for r in jolpica.merge_races(record, key)] if record else []
-            if timing_rounds is not None:
-                rounds = [r for r in rounds if r in timing_rounds]
-            try:
-                for rnd in rounds:
-                    try:
-                        fastf1_client.fetch_race_session(
-                            season, rnd, code, paths.fastf1, cache, args.refresh
-                        )
-                    except fastf1_client.SignInFailed:
-                        raise
-                    except fastf1_client.TimingUnavailable as exc:
-                        failed_sessions.append(f"{season} R{rnd} {code}: {exc}")
-                    except Exception as exc:  # one bad session shouldn't stop a backfill
-                        failed_sessions.append(f"{season} R{rnd} {code}: {exc!r}")
-            except fastf1_client.SignInFailed as exc:
-                print(f"timing archive unavailable, skipping the rest: {exc}", file=sys.stderr)
-                print(
-                    "  sign in by setting F1_USERNAME and F1_PASSWORD, or run from a terminal",
-                    file=sys.stderr,
-                )
-                timing, timing_failed = False, True
-                break
-            print(f"{season}: timing archive, {len(rounds)} {resource} sessions")
+        try:
+            call_fastf1(fastf1_client.fetch_schedule, season, paths.fastf1, cache, args.refresh)
+            if not timing:
+                continue
+            sessions = _timing_sessions(jolpica, paths, season, timing_rounds)
+            for rnd, code in sessions:
+                try:
+                    call_fastf1(
+                        fastf1_client.fetch_race_session,
+                        season,
+                        rnd,
+                        code,
+                        paths.fastf1,
+                        cache,
+                        args.refresh,
+                    )
+                except (fastf1_client.SignInFailed, fastf1_client.RateLimited):
+                    raise
+                except fastf1_client.TimingUnavailable as exc:
+                    failures.append(f"{season} R{rnd} {code}: {exc}")
+                except Exception as exc:  # one bad session shouldn't stop a backfill
+                    failures.append(f"{season} R{rnd} {code}: {exc!r}")
+            print(f"{season}: timing archive, {len(sessions)} race and sprint sessions")
+        except fastf1_client.SignInFailed as exc:
+            print(f"timing archive stopped: {exc}", file=sys.stderr)
+            print("  set F1_USERNAME and F1_PASSWORD, or run from a terminal", file=sys.stderr)
+            failures.append(f"{season}: {exc}")
+            timing = False
+        except fastf1_client.RateLimited as exc:
+            print(f"timing archive stopped at {season}: {exc}", file=sys.stderr)
+            print(
+                "  everything fetched so far is saved; run the same command again in an hour,"
+                " or add --wait to pause and carry on automatically",
+                file=sys.stderr,
+            )
+            failures.append(f"{season}: {exc}")
+            use_fastf1 = False
+        except Exception as exc:
+            failures.append(f"{season} schedule: {exc!r}")
 
-    if failed_sessions:
-        print(f"{len(failed_sessions)} timing sessions failed:", file=sys.stderr)
-        for line in failed_sessions:
+    if failures:
+        print(f"{len(failures)} problems:", file=sys.stderr)
+        for line in failures:
             print(f"  {line}", file=sys.stderr)
-    return 1 if timing_failed or failed_sessions else 0
+    return 1 if failures else 0
 
 
 def _report(issues) -> None:
     from f1lab.validate.checks import ERROR
 
-    errors = [i for i in issues if i.severity == ERROR]
-    warnings = [i for i in issues if i.severity != ERROR]
-    for issue in errors + warnings:
+    def line(issue) -> str:
         where = f"{issue.season} R{issue.round}" if issue.round else str(issue.season or "")
-        print(f"  {issue.severity:<7} {issue.check:<34} {where:<10} {issue.detail}")
-    print(f"validation: {len(errors)} errors, {len(warnings)} warnings")
+        return f"  {issue.severity:<7} {issue.check:<34} {where:<10} {issue.detail}"
+
+    errors = [i for i in issues if i.severity == ERROR]
+    warnings = [i for i in issues if i.severity != ERROR and not i.acknowledged]
+    acknowledged = [i for i in issues if i.acknowledged]
+    for issue in errors + warnings:
+        print(line(issue))
+    if acknowledged:
+        print("  acknowledged (config/known_issues.yaml):")
+        for issue in acknowledged:
+            print(f"  {line(issue).strip()}\n      {issue.note}")
+    print(
+        f"validation: {len(errors)} errors, {len(warnings)} warnings, "
+        f"{len(acknowledged)} acknowledged"
+    )
 
 
 def _validate_and_save(paths, processed) -> bool:
@@ -169,6 +218,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest.add_argument(
         "--timing-rounds", help="limit timing-archive race sessions to these rounds, e.g. 1-3"
+    )
+    ingest.add_argument(
+        "--wait",
+        action="store_true",
+        help="when FastF1's hourly request limit is reached, wait and carry on",
     )
     ingest.set_defaults(func=cmd_ingest)
 

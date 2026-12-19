@@ -1,8 +1,12 @@
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
 from f1lab.store.build import build_processed
 from f1lab.validate.checks import ERROR, WARNING, run_checks
+
+CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
 
 @pytest.fixture
@@ -76,3 +80,46 @@ def test_session_time_disagreement_is_a_warning(processed):
     mask = (ff1["round"] == 1) & (ff1["session_type"] == "qualifying")
     ff1.loc[mask, "start_utc"] = ff1.loc[mask, "start_utc"] + pd.Timedelta(hours=1)
     assert "sessions.cross_check" in checks(run_checks(processed), WARNING)
+
+
+def test_session_without_lap_numbers_is_flagged(processed):
+    processed["track_status"]["lap"] = None
+    issues = [i for i in run_checks(processed) if i.check == "timing.no_lap_numbers"]
+    assert len(issues) == 1 and issues[0].round == 1
+
+
+def test_known_issues_are_acknowledged(processed, tmp_path):
+    import shutil
+
+    config = tmp_path / "config"
+    shutil.copytree(CONFIG_DIR, config)
+    (config / "known_issues.yaml").write_text(
+        """
+accepted:
+  - check: race_results.car_count
+    season: 2025
+    round: 1
+    note: >
+      Test fixture with four cars.
+""",
+        encoding="utf-8",
+    )
+    issues = [i for i in run_checks(processed, config) if i.check == "race_results.car_count"]
+    by_round = {i.round: i for i in issues}
+    assert by_round[1].acknowledged and by_round[1].note == "Test fixture with four cars."
+    assert not by_round[2].acknowledged
+
+
+def test_errors_cannot_be_acknowledged(processed, tmp_path):
+    import shutil
+
+    race = processed["race_results"]
+    race.loc[(race["round"] == 1) & (race["driver_id"] == "piastri"), "grid"] = 1
+    config = tmp_path / "config"
+    shutil.copytree(CONFIG_DIR, config)
+    (config / "known_issues.yaml").write_text(
+        "accepted:\n  - {check: race_results.grid, season: 2025, round: 1, note: no}\n",
+        encoding="utf-8",
+    )
+    (issue,) = [i for i in run_checks(processed, config) if i.check == "race_results.grid"]
+    assert not issue.acknowledged

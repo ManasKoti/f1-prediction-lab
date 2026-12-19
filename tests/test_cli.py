@@ -77,7 +77,8 @@ def test_ingest_with_timing_fetches_races_and_sprints(monkeypatch, season_cache)
     calls = _fake_ingest(monkeypatch, season_cache, lambda *a: None)
     args = ["ingest", "--season", "2025", "--timing", "--data-dir", str(season_cache.root)]
     assert main(args) == 0
-    assert calls["race"] == [(2025, 1, "R"), (2025, 2, "R"), (2025, 2, "S")]
+    # in weekend order: the sprint comes before the race
+    assert calls["race"] == [(2025, 1, "R"), (2025, 2, "S"), (2025, 2, "R")]
 
 
 def test_ingest_stops_timing_when_sign_in_fails(monkeypatch, season_cache, capsys):
@@ -101,6 +102,60 @@ def test_ingest_carries_on_past_a_bad_session(monkeypatch, season_cache, capsys)
     calls = _fake_ingest(monkeypatch, season_cache, flaky)
     args = ["ingest", "--season", "2025", "--timing", "--data-dir", str(season_cache.root)]
     assert main(args) == 1
-    assert calls["race"] == [(2025, 1, "R"), (2025, 2, "R"), (2025, 2, "S")]
+    assert calls["race"] == [(2025, 1, "R"), (2025, 2, "S"), (2025, 2, "R")]
     err = capsys.readouterr().err
-    assert "1 timing sessions failed" in err and "2025 R1 R" in err
+    assert "1 problems" in err and "2025 R1 R" in err
+
+
+def test_ingest_stops_fastf1_at_the_rate_limit(monkeypatch, season_cache, capsys):
+    from f1lab.ingest.fastf1_client import RateLimited
+
+    def limited(season, rnd, code):
+        if rnd == 2:
+            raise RateLimited("FastF1 request limit reached")
+
+    calls = _fake_ingest(monkeypatch, season_cache, limited)
+    args = ["ingest", "--season", "2025", "--timing", "--data-dir", str(season_cache.root)]
+    assert main(args) == 1
+    assert calls["race"] == [(2025, 1, "R"), (2025, 2, "S")]
+    assert "run the same command again in an hour" in capsys.readouterr().err
+
+
+def test_ingest_waits_out_the_rate_limit(monkeypatch, season_cache):
+    from f1lab.ingest.fastf1_client import RateLimited
+
+    attempts = []
+
+    def limited_once(season, rnd, code):
+        attempts.append((rnd, code))
+        if len(attempts) == 2:
+            raise RateLimited("FastF1 request limit reached")
+
+    sleeps = []
+    monkeypatch.setattr("time.sleep", sleeps.append)
+    _fake_ingest(monkeypatch, season_cache, limited_once)
+    args = [
+        "ingest",
+        "--season",
+        "2025",
+        "--timing",
+        "--wait",
+        "--data-dir",
+        str(season_cache.root),
+    ]
+    assert main(args) == 0
+    assert len(sleeps) == 1
+    assert attempts == [(1, "R"), (2, "S"), (2, "S"), (2, "R")]
+
+
+def test_ingest_carries_on_past_a_failed_schedule(monkeypatch, season_cache, capsys):
+    from f1lab.ingest import fastf1_client
+
+    _fake_ingest(monkeypatch, season_cache, lambda *a: None)
+
+    def broken(*a, **k):
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(fastf1_client, "fetch_schedule", broken)
+    assert main(["ingest", "--season", "2025", "--data-dir", str(season_cache.root)]) == 1
+    assert "2025 schedule" in capsys.readouterr().err

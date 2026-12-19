@@ -1,0 +1,14 @@
+# Validation warnings that have been looked at and accepted. A matching
+# warning is still reported, as acknowledged, but doesn't count towards the
+# warning total. Errors can't be acknowledged: fix them in corrections.yaml.
+#
+# An entry matches on check, season and round, and optionally on text that
+# must appear in the warning's detail.
+
+accepted:
+  - check: race_results.points
+    season: 2021
+    round: 12
+    note: >
+      Belgian GP, abandoned in the rain after laps behind the safety car.
+      Half points were awarded.

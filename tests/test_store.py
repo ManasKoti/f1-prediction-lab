@@ -1,4 +1,5 @@
 import sqlite3
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -6,6 +7,8 @@ import pytest
 from f1lab.store import tables
 from f1lab.store.build import build_db, build_processed, load_processed
 from f1lab.store.status import StatusMap
+
+CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
 
 @pytest.fixture
@@ -99,3 +102,24 @@ def test_status_map(monkeypatch):
     assert statuses.lookup("ENGINE") == "mechanical"
     assert statuses.lookup("Alien abduction") is None
     assert statuses.category("Alien abduction") == "other"
+
+
+def test_corrections_fix_session_times(season_cache, tmp_path):
+    import shutil
+
+    from f1lab.store.build import apply_corrections
+
+    config = tmp_path / "config"
+    shutil.copytree(CONFIG_DIR, config)
+    (config / "corrections.yaml").write_text(
+        """
+session_times:
+  - {season: 2025, round: 1, session_type: race, start_utc: "2025-03-16T05:00:00Z", note: test}
+""",
+        encoding="utf-8",
+    )
+    tables_ = build_processed(season_cache, write=False)
+    assert apply_corrections(tables_, config) == ["2025 R1 race start time"]
+    sessions = tables_["sessions"].set_index(["round", "session_type"])["start_utc"]
+    assert sessions[(1, "race")] == pd.Timestamp("2025-03-16 05:00", tz="UTC")
+    assert sessions[(2, "race")] == pd.Timestamp("2025-03-23 07:00", tz="UTC")

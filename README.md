@@ -66,7 +66,13 @@ Race-session data from the F1 timing archive (car numbers, safety car, VSC and r
 f1lab ingest --season 2018-2026 --timing
 ```
 
-FastF1 signs in with the `F1_USERNAME` and `F1_PASSWORD` environment variables if they are set, otherwise it asks in the terminal, and it reuses the token on later runs. This part takes a while, since each race is loaded separately.
+FastF1 signs in with the `F1_USERNAME` and `F1_PASSWORD` environment variables if they are set, otherwise it asks in the terminal, and it reuses the token on later runs.
+
+FastF1 allows 500 requests an hour, which covers roughly three seasons of races. When the limit is reached the run stops and can be started again later, or `--wait` pauses until the limit resets and carries on, so the full history can be left to run unattended:
+
+```powershell
+f1lab ingest --season 2018-2026 --timing --wait
+```
 
 `build-db` turns the raw files into tables in `data/processed/`, validates them, and writes `data/f1lab.db`. It stops if validation finds errors. See [docs/data-dictionary.md](docs/data-dictionary.md) for the tables.
 

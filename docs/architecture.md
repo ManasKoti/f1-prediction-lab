@@ -37,6 +37,8 @@ The post-race loop learns from the result:
 | `config/models.yaml` | Champion, ghost, challengers and baselines |
 | `config/status_map.yaml` | Finishing status text to category (finished, mechanical, incident, ...) |
 | `config/constructor_lineage.yaml` | Team IDs that are the same team under different names |
+| `config/corrections.yaml` | Fixes for wrong values in the source data, each with its evidence |
+| `config/known_issues.yaml` | Validation warnings that have been checked and accepted |
 
 ## Data sources
 

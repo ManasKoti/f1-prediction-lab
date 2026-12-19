@@ -1,0 +1,21 @@
+# Fixes applied to source data while building the processed tables.
+# Each entry says what is wrong in the source and where the right value is
+# from, so the correction can be checked later.
+
+session_times:
+  - season: 2020
+    round: 11
+    session_type: race
+    start_utc: "2020-10-11T12:10:00Z"
+    note: >
+      Eifel GP. Jolpica has 13:10 UTC. The race started at 14:10 CEST
+      (12:10 UTC), which the timing archive agrees with.
+
+  - season: 2020
+    round: 12
+    session_type: race
+    start_utc: "2020-10-25T13:10:00Z"
+    note: >
+      Portuguese GP. Jolpica has 12:10 UTC. The race started at 13:10 local
+      time, the same as UTC after the clocks went back that morning, which the
+      timing archive agrees with.

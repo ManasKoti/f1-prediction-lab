@@ -41,4 +41,9 @@ These tables are used to cross-check Jolpica: session start times must agree wit
 
 ## Validation
 
-`data_issues.parquet` holds the latest validation run: severity, check, season, round, detail, raised_at. Errors stop the database from being built. Warnings are reported and kept.
+`data_issues.parquet` holds the latest validation run: severity, check, season, round, detail, acknowledged, note, raised_at. Errors stop the database from being built. Warnings are reported and kept.
+
+Two config files deal with problems in the sources:
+
+- `config/corrections.yaml` fixes a wrong value while the tables are built, for example a race start time that is an hour out in Jolpica. Each fix records where the right value comes from.
+- `config/known_issues.yaml` lists warnings that are correct as they stand, such as the half points at the 2021 Belgian GP. They are still reported, marked as acknowledged, and don't count as warnings.

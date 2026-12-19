@@ -189,3 +189,11 @@ def test_track_status_without_session_start():
     )
     (row,) = fastf1_client.track_status_records(status, laps, session_start_s=None)
     assert row["since_start_s"] is None and row["lap"] == 1
+
+
+def test_track_status_without_lap_data_has_no_lap_numbers():
+    status = pd.DataFrame(
+        {"Time": pd.to_timedelta([150], unit="s"), "Status": ["4"], "Message": ["SCDeployed"]}
+    )
+    (row,) = fastf1_client.track_status_records(status, None, session_start_s=None)
+    assert row["lap"] is None

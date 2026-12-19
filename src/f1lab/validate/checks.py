@@ -7,13 +7,13 @@ half points after a shortened race or a status that isn't in the map yet.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
 
-from f1lab.config import Season, load_seasons, load_yaml
+from f1lab.config import ConfigError, Season, load_seasons, load_yaml
 from f1lab.store.status import StatusMap
 
 ERROR = "error"
@@ -29,6 +29,8 @@ class Issue:
     season: int | None
     round: int | None
     detail: str
+    acknowledged: bool = False
+    note: str | None = None
 
 
 def _by_round(df: pd.DataFrame):
@@ -253,6 +255,53 @@ def check_timing_drivers(
     return issues
 
 
+def check_track_status_laps(track_status: pd.DataFrame) -> list[Issue]:
+    """Flag sessions where the lap data didn't load, so no change has a lap number."""
+    if track_status.empty:
+        return []
+    issues = []
+    for (season, rnd, session), group in track_status.groupby(["season", "round", "session"]):
+        laps = group["lap"]
+        if len(group) > 1 and (laps.isna() | (laps == 0)).all():
+            issues.append(
+                Issue(
+                    WARNING,
+                    "timing.no_lap_numbers",
+                    season,
+                    rnd,
+                    f"{session}: lap data missing, so track status changes have no lap; "
+                    "re-fetch with --refresh",
+                )
+            )
+    return issues
+
+
+def acknowledge(issues: list[Issue], config_dir: Path | None = None) -> list[Issue]:
+    """Mark warnings listed in config/known_issues.yaml as acknowledged."""
+    try:
+        accepted = load_yaml("known_issues.yaml", config_dir).get("accepted") or []
+    except ConfigError:
+        return issues
+    out = []
+    for issue in issues:
+        match = next(
+            (
+                a
+                for a in accepted
+                if issue.severity == WARNING
+                and a["check"] == issue.check
+                and a.get("season") == issue.season
+                and a.get("round") == issue.round
+                and a.get("detail_contains", "") in issue.detail
+            ),
+            None,
+        )
+        if match:
+            issue = replace(issue, acknowledged=True, note=" ".join(match["note"].split()))
+        out.append(issue)
+    return out
+
+
 def run_checks(tables: dict[str, pd.DataFrame], config_dir: Path | None = None) -> list[Issue]:
     seasons = load_seasons(config_dir)
     statuses = StatusMap.load(config_dir)
@@ -281,13 +330,23 @@ def run_checks(tables: dict[str, pd.DataFrame], config_dir: Path | None = None) 
     issues += check_sessions(tables["events"], tables["sessions"])
     issues += check_session_times(tables["sessions"], tables["fastf1_sessions"])
     issues += check_timing_drivers(tables["fastf1_drivers"], race, sprint, drivers)
-    return issues
+    issues += check_track_status_laps(tables["track_status"])
+    return acknowledge(issues, config_dir)
 
 
 def issues_frame(issues: list[Issue]) -> pd.DataFrame:
     raised_at = datetime.now(UTC).isoformat(timespec="seconds")
     rows = [asdict(i) | {"raised_at": raised_at} for i in issues]
-    columns = ["severity", "check", "season", "round", "detail", "raised_at"]
+    columns = [
+        "severity",
+        "check",
+        "season",
+        "round",
+        "detail",
+        "acknowledged",
+        "note",
+        "raised_at",
+    ]
     return pd.DataFrame(rows, columns=columns)
 
 
