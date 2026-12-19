@@ -53,27 +53,39 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     from f1lab.ingest.http import RateLimitedClient
 
     paths = data_paths(args.data_dir)
+    cache = paths.cache / "fastf1"
     client = RateLimitedClient()
     timing_rounds = parse_range(args.timing_rounds) if args.timing_rounds else None
+    timing = args.timing
+    timing_failed = False
 
     for season in parse_range(args.season):
         written = jolpica.fetch_season(season, paths.jolpica, client, refresh=args.refresh)
         print(f"{season}: jolpica {len(written)} files written ({client.requests_made} requests)")
-        if args.skip_timing:
+        fastf1_client.fetch_schedule(season, paths.fastf1, cache, args.refresh)
+        if not timing:
             continue
 
-        fastf1_client.fetch_schedule(season, paths.fastf1, paths.cache / "fastf1", args.refresh)
         for code, resource, key in (("R", "results", "Results"), ("S", "sprint", "SprintResults")):
             record = jolpica.load_raw(paths.jolpica, season, resource)
             rounds = [int(r["round"]) for r in jolpica.merge_races(record, key)] if record else []
             if timing_rounds is not None:
                 rounds = [r for r in rounds if r in timing_rounds]
-            for rnd in rounds:
-                fastf1_client.fetch_race_session(
-                    season, rnd, code, paths.fastf1, paths.cache / "fastf1", args.refresh
+            try:
+                for rnd in rounds:
+                    fastf1_client.fetch_race_session(
+                        season, rnd, code, paths.fastf1, cache, args.refresh
+                    )
+            except fastf1_client.TimingUnavailable as exc:
+                print(f"timing archive unavailable, skipping the rest: {exc}", file=sys.stderr)
+                print(
+                    "  sign in by setting F1_USERNAME and F1_PASSWORD, or run from a terminal",
+                    file=sys.stderr,
                 )
+                timing, timing_failed = False, True
+                break
             print(f"{season}: timing archive, {len(rounds)} {resource} sessions")
-    return 0
+    return 1 if timing_failed else 0
 
 
 def _report(issues) -> None:
@@ -138,7 +150,9 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--season", required=True, help="season or range, e.g. 2026 or 2018-2026")
     ingest.add_argument("--refresh", action="store_true", help="re-download files already cached")
     ingest.add_argument(
-        "--skip-timing", action="store_true", help="only fetch Jolpica, not the timing archive"
+        "--timing",
+        action="store_true",
+        help="also fetch race and sprint sessions from the timing archive (needs F1 TV)",
     )
     ingest.add_argument(
         "--timing-rounds", help="limit timing-archive race sessions to these rounds, e.g. 1-3"

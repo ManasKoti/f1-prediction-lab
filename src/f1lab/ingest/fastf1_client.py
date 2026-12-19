@@ -6,6 +6,10 @@ Two things come from the F1 timing archive:
 * for each race and sprint: the timing driver list (car number, three-letter
   code, team) and the track status changes (safety car, VSC, red flag)
 
+The schedule is public. Race-session data needs an F1 TV account: FastF1
+signs in with the F1_USERNAME and F1_PASSWORD environment variables, or asks
+in the terminal, and keeps the token for later runs.
+
 FastF1 keeps its own HTTP cache under data/cache/fastf1. What we need from
 each session is also written to the raw cache as plain JSON, so processing
 never needs FastF1 or the network:
@@ -43,12 +47,16 @@ TRACK_STATUS = {
 }
 
 
+class TimingUnavailable(RuntimeError):
+    """The timing archive refused or returned no data for a session."""
+
+
 def _fastf1(cache_dir: Path):
     import fastf1
 
     fastf1.set_log_level("WARNING")
     cache_dir.mkdir(parents=True, exist_ok=True)
-    fastf1.Cache.enable_cache(str(cache_dir))
+    fastf1.Cache.configure(cache_dir=str(cache_dir))
     return fastf1
 
 
@@ -142,7 +150,8 @@ def fetch_schedule(season: int, raw_dir: Path, cache_dir: Path, refresh: bool = 
     if path.exists() and not refresh:
         return path
     fastf1 = _fastf1(cache_dir)
-    schedule = fastf1.get_event_schedule(season, include_testing=False)
+    # the "fastf1" backend is public; the others can need a sign-in
+    schedule = fastf1.get_event_schedule(season, include_testing=False, backend="fastf1")
     record = {"season": season, "fetched_at": _now(), "sessions": schedule_records(schedule)}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=1), encoding="utf-8")
@@ -162,8 +171,22 @@ def fetch_race_session(
     if path.exists() and not refresh:
         return path
     fastf1 = _fastf1(cache_dir)
+    from fastf1.exceptions import DataNotLoadedError, F1AuthError
+
     session = fastf1.get_session(season, rnd, session_code)
-    session.load(laps=True, telemetry=False, weather=False, messages=False)
+    try:
+        session.load(laps=True, telemetry=False, weather=False, messages=False)
+    except F1AuthError as exc:
+        raise TimingUnavailable(f"F1 account sign-in failed: {exc}") from exc
+
+    # FastF1 logs load failures instead of raising, so check the data arrived
+    try:
+        results, status, laps = session.results, session.track_status, session.laps
+    except DataNotLoadedError as exc:
+        raise TimingUnavailable(f"{season} round {rnd} {session_code}: no timing data") from exc
+    if results is None or results.empty or status is None or status.empty:
+        raise TimingUnavailable(f"{season} round {rnd} {session_code}: no timing data")
+
     t0_utc = _utc_iso(getattr(session, "t0_date", None))
     record = {
         "season": season,
@@ -171,8 +194,8 @@ def fetch_race_session(
         "session": session_code,
         "fetched_at": _now(),
         "t0_utc": t0_utc,
-        "drivers": driver_records(session.results),
-        "track_status": track_status_records(session.track_status, session.laps, t0_utc),
+        "drivers": driver_records(results),
+        "track_status": track_status_records(status, laps, t0_utc),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=1), encoding="utf-8")

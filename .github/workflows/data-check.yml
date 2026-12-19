@@ -3,6 +3,9 @@ name: Data check
 # Fetches real data for the current rules era and runs validation on it.
 # Unit tests use saved fixtures; this is the check that the live sources
 # still look the way the code expects.
+#
+# Race sessions from the timing archive need an F1 TV account. They are only
+# fetched if the repository has F1_USERNAME and F1_PASSWORD secrets.
 
 on:
   workflow_dispatch:
@@ -51,7 +54,16 @@ jobs:
           restore-keys: data-${{ env.SEASON }}-
 
       - name: Ingest
-        run: f1lab ingest --season "$SEASON" --timing-rounds "$TIMING_ROUNDS"
+        env:
+          F1_USERNAME: ${{ secrets.F1_USERNAME }}
+          F1_PASSWORD: ${{ secrets.F1_PASSWORD }}
+        run: |
+          if [ -n "$F1_USERNAME" ] && [ -n "$F1_PASSWORD" ]; then
+            f1lab ingest --season "$SEASON" --timing --timing-rounds "$TIMING_ROUNDS"
+          else
+            echo "No F1 account secrets; skipping the timing archive."
+            f1lab ingest --season "$SEASON"
+          fi
 
       - name: Build and validate
         run: f1lab build-db --season "$SEASON"

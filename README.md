@@ -58,7 +58,15 @@ f1lab ingest --season 2018-2026
 f1lab build-db
 ```
 
-`ingest` downloads into `data/raw/` and skips anything already there, so it can be stopped and restarted. The full history takes a while because each race session is loaded from the F1 timing archive. `--skip-timing` fetches only the Jolpica data, which is quick.
+`ingest` downloads results, qualifying, sprints and the schedule into `data/raw/` and skips anything already there, so it can be stopped and restarted.
+
+Race-session data from the F1 timing archive (car numbers, safety car, VSC and red flag periods) needs an F1 TV account. Add `--timing` to fetch it:
+
+```powershell
+f1lab ingest --season 2018-2026 --timing
+```
+
+FastF1 signs in with the `F1_USERNAME` and `F1_PASSWORD` environment variables if they are set, otherwise it asks in the terminal, and it reuses the token on later runs. This part takes a while, since each race is loaded separately.
 
 `build-db` turns the raw files into tables in `data/processed/`, validates them, and writes `data/f1lab.db`. It stops if validation finds errors. See [docs/data-dictionary.md](docs/data-dictionary.md) for the tables.
 

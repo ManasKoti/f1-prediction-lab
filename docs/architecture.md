@@ -46,6 +46,8 @@ The post-race loop learns from the result:
 | Session start times | Jolpica schedule | timing archive schedule (within 10 minutes) |
 | Track status (safety car, VSC, red flag) | timing archive | none yet |
 
+The timing archive needs an F1 TV account, so it is optional: `f1lab ingest --timing` fetches it, and the cross-checks run only when its data is present.
+
 FastF1 fills parts of its own results from Jolpica, so comparing finishing orders between the two would not be an independent check. The comparison is limited to data that comes from the timing archive itself.
 
 Tables are described in [data-dictionary.md](data-dictionary.md).

@@ -50,3 +50,44 @@ def test_build_db_refuses_bad_data(season_cache, capsys):
     assert main(["build-db", "--data-dir", str(season_cache.root)]) == 1
     assert not season_cache.database.exists()
     assert main(["build-db", "--data-dir", str(season_cache.root), "--allow-errors"]) == 0
+
+
+def _fake_ingest(monkeypatch, season_cache, race_session):
+    from f1lab.ingest import fastf1_client, jolpica
+
+    calls = {"race": []}
+    monkeypatch.setattr(jolpica, "fetch_season", lambda *a, **k: [])
+    monkeypatch.setattr(fastf1_client, "fetch_schedule", lambda *a, **k: None)
+
+    def fake_race(season, rnd, code, *a, **k):
+        calls["race"].append((season, rnd, code))
+        return race_session(season, rnd, code)
+
+    monkeypatch.setattr(fastf1_client, "fetch_race_session", fake_race)
+    return calls
+
+
+def test_ingest_skips_timing_by_default(monkeypatch, season_cache):
+    calls = _fake_ingest(monkeypatch, season_cache, lambda *a: None)
+    assert main(["ingest", "--season", "2025", "--data-dir", str(season_cache.root)]) == 0
+    assert calls["race"] == []
+
+
+def test_ingest_with_timing_fetches_races_and_sprints(monkeypatch, season_cache):
+    calls = _fake_ingest(monkeypatch, season_cache, lambda *a: None)
+    args = ["ingest", "--season", "2025", "--timing", "--data-dir", str(season_cache.root)]
+    assert main(args) == 0
+    assert calls["race"] == [(2025, 1, "R"), (2025, 2, "R"), (2025, 2, "S")]
+
+
+def test_ingest_stops_timing_when_sign_in_fails(monkeypatch, season_cache, capsys):
+    from f1lab.ingest.fastf1_client import TimingUnavailable
+
+    def refuse(*a):
+        raise TimingUnavailable("F1 account sign-in failed: no credentials")
+
+    calls = _fake_ingest(monkeypatch, season_cache, refuse)
+    args = ["ingest", "--season", "2025", "--timing", "--data-dir", str(season_cache.root)]
+    assert main(args) == 1
+    assert calls["race"] == [(2025, 1, "R")]
+    assert "sign-in failed" in capsys.readouterr().err
