@@ -37,11 +37,12 @@ points_systems:
     race: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
     sprint: [8, 7, 6, 5, 4, 3, 2, 1]
 
+# cars: number of race entries per round, used as a sanity check on results.
 seasons:
-  - {from: 2018, era: wide-cars, points: classic}
-  - {from: 2019, to: 2020, era: wide-cars, points: fastest-lap}
-  - {from: 2021, era: wide-cars, points: sprint-2021}
-  - {from: 2022, to: 2024, era: ground-effect, points: sprint-top-eight}
-  - {from: 2025, era: ground-effect, points: current}
+  - {from: 2018, era: wide-cars, points: classic, cars: 20}
+  - {from: 2019, to: 2020, era: wide-cars, points: fastest-lap, cars: 20}
+  - {from: 2021, era: wide-cars, points: sprint-2021, cars: 20}
+  - {from: 2022, to: 2024, era: ground-effect, points: sprint-top-eight, cars: 20}
+  - {from: 2025, era: ground-effect, points: current, cars: 20}
   # 2027 assumes no change to the points rules. Confirm before round 1.
-  - {from: 2026, to: 2027, era: rules-2026, points: current}
+  - {from: 2026, to: 2027, era: rules-2026, points: current, cars: 22}

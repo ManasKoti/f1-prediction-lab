@@ -1,0 +1,16 @@
+# Groups Jolpica constructor IDs that are the same team under different names.
+# The ratings engine uses this to decide how much history a team carries.
+# Validation reports any constructor ID that isn't listed here.
+
+lineages:
+  red-bull: [red_bull]
+  mercedes: [mercedes]
+  ferrari: [ferrari]
+  mclaren: [mclaren]
+  williams: [williams]
+  haas: [haas]
+  enstone: [renault, alpine]
+  silverstone: [force_india, racing_point, aston_martin]
+  faenza: [toro_rosso, alphatauri, rb]
+  hinwil: [sauber, alfa, audi]
+  cadillac: [cadillac]

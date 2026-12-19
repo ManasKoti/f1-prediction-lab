@@ -1,0 +1,65 @@
+name: Data check
+
+# Fetches real data for the current rules era and runs validation on it.
+# Unit tests use saved fixtures; this is the check that the live sources
+# still look the way the code expects.
+
+on:
+  workflow_dispatch:
+    inputs:
+      season:
+        description: Season or range
+        default: "2026"
+      timing_rounds:
+        description: Rounds to fetch from the timing archive
+        default: "1-2"
+  schedule:
+    - cron: "17 6 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - "src/f1lab/ingest/**"
+      - "src/f1lab/store/**"
+      - "src/f1lab/validate/**"
+      - "config/**"
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SEASON: ${{ inputs.season || '2026' }}
+      TIMING_ROUNDS: ${{ inputs.timing_rounds || '1-2' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/raw
+            data/cache
+          key: data-${{ env.SEASON }}-${{ github.run_id }}
+          restore-keys: data-${{ env.SEASON }}-
+
+      - name: Ingest
+        run: f1lab ingest --season "$SEASON" --timing-rounds "$TIMING_ROUNDS"
+
+      - name: Build and validate
+        run: f1lab build-db --season "$SEASON"
+
+      - name: Upload validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-issues
+          path: data/processed/data_issues.parquet
+          if-no-files-found: ignore

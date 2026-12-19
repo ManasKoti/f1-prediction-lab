@@ -1,0 +1,183 @@
+"""Fetching session times and race-session data through FastF1.
+
+Two things come from the F1 timing archive:
+
+* the event schedule, with every session's start time in UTC
+* for each race and sprint: the timing driver list (car number, three-letter
+  code, team) and the track status changes (safety car, VSC, red flag)
+
+FastF1 keeps its own HTTP cache under data/cache/fastf1. What we need from
+each session is also written to the raw cache as plain JSON, so processing
+never needs FastF1 or the network:
+
+    data/raw/fastf1/<season>/schedule.json
+    data/raw/fastf1/<season>/<round>_<R|S>.json
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pandas as pd
+
+SESSION_TYPES = {
+    "Practice 1": "practice_1",
+    "Practice 2": "practice_2",
+    "Practice 3": "practice_3",
+    "Qualifying": "qualifying",
+    "Sprint Qualifying": "sprint_qualifying",
+    "Sprint Shootout": "sprint_qualifying",
+    "Sprint": "sprint",
+    "Race": "race",
+}
+
+TRACK_STATUS = {
+    "1": "clear",
+    "2": "yellow",
+    "4": "safety_car",
+    "5": "red_flag",
+    "6": "vsc",
+    "7": "vsc_ending",
+}
+
+
+def _fastf1(cache_dir: Path):
+    import fastf1
+
+    fastf1.set_log_level("WARNING")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    fastf1.Cache.enable_cache(str(cache_dir))
+    return fastf1
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _utc_iso(value) -> str | None:
+    if value is None or pd.isna(value):
+        return None
+    ts = pd.Timestamp(value)
+    ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+    return ts.isoformat()
+
+
+def schedule_records(schedule: pd.DataFrame) -> list[dict]:
+    """Flatten a FastF1 event schedule into one record per session."""
+    records = []
+    for _, event in schedule.iterrows():
+        rnd = int(event["RoundNumber"])
+        if rnd == 0:
+            continue
+        for i in range(1, 6):
+            name = event.get(f"Session{i}")
+            if not isinstance(name, str) or not name or name == "None":
+                continue
+            records.append(
+                {
+                    "round": rnd,
+                    "event_name": event["EventName"],
+                    "event_format": event["EventFormat"],
+                    "session_name": name,
+                    "session_type": SESSION_TYPES.get(name),
+                    "start_utc": _utc_iso(event.get(f"Session{i}DateUtc")),
+                }
+            )
+    return records
+
+
+def lap_start_times(laps: pd.DataFrame) -> pd.Series:
+    """Session time (seconds) at which each lap number started for the leader."""
+    if laps is None or laps.empty:
+        return pd.Series(dtype=float)
+    starts = laps.groupby("LapNumber")["LapStartTime"].min().dropna()
+    return starts.dt.total_seconds().sort_index()
+
+
+def lap_at(time_s: float, starts: pd.Series) -> int:
+    """The lap that was under way at a session time, 0 if before lap 1."""
+    started = starts[starts <= time_s]
+    return int(started.index.max()) if len(started) else 0
+
+
+def track_status_records(
+    track_status: pd.DataFrame, laps: pd.DataFrame, t0_utc: str | None
+) -> list[dict]:
+    starts = lap_start_times(laps)
+    t0 = pd.Timestamp(t0_utc) if t0_utc else None
+    rows = []
+    for _, row in track_status.iterrows():
+        time_s = row["Time"].total_seconds()
+        code = str(row["Status"])
+        message = row.get("Message")
+        rows.append(
+            {
+                "time_s": time_s,
+                "utc": (t0 + pd.Timedelta(seconds=time_s)).isoformat() if t0 is not None else None,
+                "status_code": code,
+                "status": TRACK_STATUS.get(code, "unknown"),
+                "message": message if isinstance(message, str) else None,
+                "lap": lap_at(time_s, starts),
+            }
+        )
+    return rows
+
+
+def driver_records(results: pd.DataFrame) -> list[dict]:
+    return [
+        {
+            "number": str(row["DriverNumber"]),
+            "abbreviation": row["Abbreviation"],
+            "team_name": row.get("TeamName"),
+            "full_name": row.get("FullName"),
+        }
+        for _, row in results.iterrows()
+    ]
+
+
+def fetch_schedule(season: int, raw_dir: Path, cache_dir: Path, refresh: bool = False) -> Path:
+    path = raw_dir / str(season) / "schedule.json"
+    if path.exists() and not refresh:
+        return path
+    fastf1 = _fastf1(cache_dir)
+    schedule = fastf1.get_event_schedule(season, include_testing=False)
+    record = {"season": season, "fetched_at": _now(), "sessions": schedule_records(schedule)}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=1), encoding="utf-8")
+    return path
+
+
+def fetch_race_session(
+    season: int,
+    rnd: int,
+    session_code: str,
+    raw_dir: Path,
+    cache_dir: Path,
+    refresh: bool = False,
+) -> Path:
+    """Fetch the driver list and track status for a race ('R') or sprint ('S')."""
+    path = raw_dir / str(season) / f"{rnd:02d}_{session_code}.json"
+    if path.exists() and not refresh:
+        return path
+    fastf1 = _fastf1(cache_dir)
+    session = fastf1.get_session(season, rnd, session_code)
+    session.load(laps=True, telemetry=False, weather=False, messages=False)
+    t0_utc = _utc_iso(getattr(session, "t0_date", None))
+    record = {
+        "season": season,
+        "round": rnd,
+        "session": session_code,
+        "fetched_at": _now(),
+        "t0_utc": t0_utc,
+        "drivers": driver_records(session.results),
+        "track_status": track_status_records(session.track_status, session.laps, t0_utc),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=1), encoding="utf-8")
+    return path
+
+
+def load_raw(path: Path) -> dict | None:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None

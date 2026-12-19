@@ -1,0 +1,94 @@
+# Maps the finishing status text from Jolpica to a category.
+#
+#   finished        classified at the end of the race (including lapped cars)
+#   mechanical      car failure; not counted against the driver's rating
+#   incident        crash, collision or damage; counted against the driver
+#   disqualified    disqualified or excluded
+#   did_not_start   withdrew or did not start
+#   other           anything ambiguous, such as a plain "Retired"
+#
+# Matching is case-insensitive. Any status not listed here is categorised as
+# "other" and reported by validation, so it can be added.
+
+patterns:
+  finished:
+    - '^\+\d+ laps?$'
+
+statuses:
+  finished:
+    - Finished
+    - Lapped
+  disqualified:
+    - Disqualified
+    - Excluded
+  did_not_start:
+    - Did not start
+    - Withdrew
+    - Did not qualify
+  incident:
+    - Accident
+    - Collision
+    - Collision damage
+    - Spun off
+    - Damage
+    - Debris
+    - Puncture
+  mechanical:
+    - Engine
+    - Engine fire
+    - Fire
+    - Gearbox
+    - Transmission
+    - Clutch
+    - Driveshaft
+    - Halfshaft
+    - Differential
+    - Hydraulics
+    - Electrical
+    - Electronics
+    - Power Unit
+    - Power loss
+    - ERS
+    - Battery
+    - Turbo
+    - MGU-K
+    - MGU-H
+    - Energy store
+    - Brakes
+    - Brake duct
+    - Suspension
+    - Steering
+    - Throttle
+    - Wheel
+    - Wheel nut
+    - Wheel rim
+    - Fuel pressure
+    - Fuel system
+    - Fuel pump
+    - Fuel leak
+    - Out of fuel
+    - Oil leak
+    - Oil pressure
+    - Oil line
+    - Water leak
+    - Water pressure
+    - Water pump
+    - Cooling system
+    - Radiator
+    - Overheating
+    - Exhaust
+    - Pneumatics
+    - Vibrations
+    - Mechanical
+    - Technical
+    - Front wing
+    - Rear wing
+    - Undertray
+    - Spark plugs
+    - Seat
+    - Drivetrain
+  other:
+    - Retired
+    - Not classified
+    - Illness
+    - Injury

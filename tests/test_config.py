@@ -36,6 +36,11 @@ def test_sprint_points(seasons):
     assert seasons[2027].points.sprint_points(9) == 0
 
 
+def test_car_counts(seasons):
+    assert seasons[2025].cars == 20
+    assert seasons[2026].cars == 22
+
+
 def test_fastest_lap_point_years(seasons):
     awarded = [year for year, s in seasons.items() if s.points.fastest_lap]
     assert awarded == list(range(2019, 2025))
@@ -53,8 +58,8 @@ eras: [{name: e}]
 points_systems:
   p: {race: [25, 18]}
 seasons:
-  - {from: 2020, to: 2021, era: e, points: p}
-  - {from: 2021, era: e, points: p}
+  - {from: 2020, to: 2021, era: e, points: p, cars: 20}
+  - {from: 2021, era: e, points: p, cars: 20}
 """,
         encoding="utf-8",
     )
@@ -69,7 +74,7 @@ eras: [{name: e}]
 points_systems:
   p: {race: [18, 25]}
 seasons:
-  - {from: 2020, era: e, points: p}
+  - {from: 2020, era: e, points: p, cars: 20}
 """,
         encoding="utf-8",
     )

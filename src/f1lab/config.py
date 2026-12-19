@@ -52,6 +52,7 @@ class Season:
     year: int
     era: str
     points: PointsSystem
+    cars: int
 
 
 def _check_points(name: str, values: list) -> tuple[int, ...]:
@@ -86,5 +87,10 @@ def load_seasons(directory: Path | None = None) -> dict[int, Season]:
         for year in range(first, last + 1):
             if year in seasons:
                 raise ConfigError(f"season {year} is defined twice")
-            seasons[year] = Season(year, block["era"], systems[block["points"]])
+            seasons[year] = Season(
+                year=year,
+                era=block["era"],
+                points=systems[block["points"]],
+                cars=int(block["cars"]),
+            )
     return seasons

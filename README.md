@@ -27,7 +27,7 @@ Locked forecasts are never edited. The commit history is the proof that each one
 In development. The 2027 season starts in Bahrain on 14 March.
 
 - [x] Project skeleton, config, CI
-- [ ] Data ingestion and validation (Jolpica, FastF1)
+- [x] Data ingestion and validation (Jolpica, FastF1)
 - [ ] Point-in-time data access
 - [ ] Ratings engine and race simulator
 - [ ] Features and pace models
@@ -40,7 +40,7 @@ In development. The 2027 season starts in Bahrain on 14 March.
 Requires Python 3.12 or later.
 
 ```powershell
-git clone https://github.com/<user>/f1-prediction-lab.git
+git clone https://github.com/ManasKoti/f1-prediction-lab.git
 cd f1-prediction-lab
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -51,10 +51,21 @@ pytest
 
 On macOS or Linux, activate with `source .venv/bin/activate`.
 
+## Getting the data
+
+```powershell
+f1lab ingest --season 2018-2026
+f1lab build-db
+```
+
+`ingest` downloads into `data/raw/` and skips anything already there, so it can be stopped and restarted. The full history takes a while because each race session is loaded from the F1 timing archive. `--skip-timing` fetches only the Jolpica data, which is quick.
+
+`build-db` turns the raw files into tables in `data/processed/`, validates them, and writes `data/f1lab.db`. It stops if validation finds errors. See [docs/data-dictionary.md](docs/data-dictionary.md) for the tables.
+
 ## Layout
 
 ```
-config/           seasons, points systems, checkpoint windows, model line-up
+config/           seasons, points, checkpoints, models, status map, team lineage
 src/f1lab/        the package (see docs/architecture.md)
 tests/
 docs/

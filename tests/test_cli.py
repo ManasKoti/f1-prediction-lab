@@ -1,7 +1,9 @@
 from pathlib import Path
 
+import pandas as pd
+
 from f1lab import __version__
-from f1lab.cli import main
+from f1lab.cli import main, parse_range
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 
@@ -23,3 +25,28 @@ def test_info_with_missing_config(monkeypatch, tmp_path, capsys):
 def test_no_command_prints_help(capsys):
     assert main([]) == 0
     assert "usage: f1lab" in capsys.readouterr().out
+
+
+def test_parse_range():
+    assert parse_range("2026") == [2026]
+    assert parse_range("2018-2020,2023") == [2018, 2019, 2020, 2023]
+
+
+def test_build_db_and_validate(season_cache, capsys):
+    root = str(season_cache.root)
+    assert main(["build-db", "--data-dir", root]) == 0
+    out = capsys.readouterr().out
+    assert "validation: 0 errors" in out
+    assert season_cache.database.exists()
+    issues = pd.read_parquet(season_cache.processed / "data_issues.parquet")
+    assert set(issues["severity"]) == {"warning"}
+
+    assert main(["validate", "--data-dir", root]) == 0
+
+
+def test_build_db_refuses_bad_data(season_cache, capsys):
+    path = season_cache.jolpica / "2025" / "results.json"
+    path.write_text(path.read_text().replace('"position": "2"', '"position": "1"'))
+    assert main(["build-db", "--data-dir", str(season_cache.root)]) == 1
+    assert not season_cache.database.exists()
+    assert main(["build-db", "--data-dir", str(season_cache.root), "--allow-errors"]) == 0

@@ -35,3 +35,17 @@ The post-race loop learns from the result:
 | `config/seasons.yaml` | Regulation eras and points systems per season |
 | `config/checkpoints.yaml` | When each checkpoint may run, relative to session times |
 | `config/models.yaml` | Champion, ghost, challengers and baselines |
+| `config/status_map.yaml` | Finishing status text to category (finished, mechanical, incident, ...) |
+| `config/constructor_lineage.yaml` | Team IDs that are the same team under different names |
+
+## Data sources
+
+| Data | Source | Cross-checked against |
+| --- | --- | --- |
+| Results, grid, status, points, qualifying | Jolpica | timing archive driver list (car number and code) |
+| Session start times | Jolpica schedule | timing archive schedule (within 10 minutes) |
+| Track status (safety car, VSC, red flag) | timing archive | none yet |
+
+FastF1 fills parts of its own results from Jolpica, so comparing finishing orders between the two would not be an independent check. The comparison is limited to data that comes from the timing archive itself.
+
+Tables are described in [data-dictionary.md](data-dictionary.md).
