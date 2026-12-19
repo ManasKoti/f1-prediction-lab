@@ -1,0 +1,31 @@
+# When each forecast is allowed to run. Offsets are in minutes, relative to
+# the named session (start or end). The hourly scheduler starts a job when
+# the current time falls inside its window and the forecast doesn't exist yet.
+
+checkpoints:
+  A:
+    description: pre-weekend forecast of the Grand Prix
+    target: race
+    window:
+      opens: {session: practice_1, at: start, offset: -720}
+      closes: {session: practice_1, at: start, offset: -60}
+
+  S:
+    description: pre-sprint forecast of the Sprint (sprint weekends only)
+    target: sprint
+    sprint_weekends_only: true
+    window:
+      opens: {session: sprint_qualifying, at: end, offset: 30}
+      closes: {session: sprint, at: start, offset: -60}
+
+  B:
+    description: post-qualifying forecast of the Grand Prix
+    target: race
+    requires: published_grid
+    window:
+      opens: {session: qualifying, at: end, offset: 30}
+      closes: {session: race, at: start, offset: -60}
+
+ingest:
+  provisional: {session: race, at: end, offset: 180}
+  final: {session: race, at: end, offset: 2880}

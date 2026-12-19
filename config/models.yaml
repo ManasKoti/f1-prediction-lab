@@ -1,0 +1,18 @@
+# Model line-up. Every model listed here runs at every checkpoint and is
+# scored. Only the champion's forecast is the headline.
+#
+# The champion and ghost are set after the historical backtest. Until then
+# only the baselines are active.
+
+champion: null
+ghost: null
+
+baselines:
+  - name: grid-order
+    checkpoints: [B]
+  - name: championship-order
+    checkpoints: [A, S, B]
+  - name: last-race
+    checkpoints: [A, S, B]
+
+challengers: []

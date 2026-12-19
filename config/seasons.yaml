@@ -1,0 +1,47 @@
+# Seasons covered by the project, their regulation era and points system.
+#
+# Eras matter because car-performance features only use history from the
+# current era. Points systems are used by the race and season simulators.
+
+eras:
+  - name: wide-cars
+    description: 2017-2021 aero rules, 1.6 V6 hybrid power units
+  - name: ground-effect
+    description: 2022-2025 ground-effect cars
+  - name: rules-2026
+    description: 2026 chassis and power-unit rules
+
+points_systems:
+  # Top-ten points, no sprint, no fastest-lap point.
+  classic:
+    race: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+
+  # Fastest-lap point (only awarded if the driver finishes in the top ten).
+  fastest-lap:
+    race: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+    fastest_lap: 1
+
+  # First sprint format: top three only.
+  sprint-2021:
+    race: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+    sprint: [3, 2, 1]
+    fastest_lap: 1
+
+  sprint-top-eight:
+    race: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+    sprint: [8, 7, 6, 5, 4, 3, 2, 1]
+    fastest_lap: 1
+
+  # Fastest-lap point dropped from 2025.
+  current:
+    race: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+    sprint: [8, 7, 6, 5, 4, 3, 2, 1]
+
+seasons:
+  - {from: 2018, era: wide-cars, points: classic}
+  - {from: 2019, to: 2020, era: wide-cars, points: fastest-lap}
+  - {from: 2021, era: wide-cars, points: sprint-2021}
+  - {from: 2022, to: 2024, era: ground-effect, points: sprint-top-eight}
+  - {from: 2025, era: ground-effect, points: current}
+  # 2027 assumes no change to the points rules. Confirm before round 1.
+  - {from: 2026, to: 2027, era: rules-2026, points: current}
